@@ -61,7 +61,7 @@ details{background:var(--card);border:1px solid var(--line);border-radius:14px;p
 <select id="ic" aria-label="Kategori"><option>Fresh</option><option>Grocery</option><option>Kasir</option><option>Keamanan</option><option>Peralatan</option><option>Lainnya</option></select>
 <select id="ip" aria-label="Prioritas"><option>Tinggi</option><option selected>Sedang</option><option>Rendah</option></select>
 <input id="ipic" maxlength="40" aria-label="Penanggung jawab" placeholder="PIC (siapa yang menindaklanjuti)">
-<input type="date" id="idue" aria-label="Target selesai"><div class="m">Target selesai (boleh kosong)</div>
+<input type="date" id="idue" aria-label="Tanggal issue terjadi"><div class="m">Tanggal issue terjadi (kosong = hari ini)</div>
 <button class="btn" id="iadd" style="margin-top:10px">Simpan issue</button></details>
 <div class="chips"><button id="fo" aria-pressed="true">Belum selesai</button><button id="fa" aria-pressed="false">Selesai</button></div>
 <div id="iss"></div></section>
@@ -74,13 +74,13 @@ details{background:var(--card);border:1px solid var(--line);border-radius:14px;p
 <select id="pl" aria-label="Pengingat sebelum tenggat"><option value="15">Ingatkan 15 menit sebelum tenggat</option><option value="30">Ingatkan 30 menit sebelum tenggat</option><option value="60">Ingatkan 60 menit sebelum tenggat</option></select>
 <select id="pth" aria-label="Tema"><option value="">Tema otomatis</option><option value="light">Tema terang</option><option value="dark">Tema gelap</option></select>
 <button class="btn" id="psave">Simpan pengaturan</button>
-<p class="m">Data tersimpan hanya di HP dan browser ini, tidak dibagikan ke rekan. Menghapus data browser akan menghapus semuanya.</p>
+<p class="m">Akun: aplikasi ini memakai akun Claude Anda. Untuk keluar, keluar dari akun Claude. Nama dan toko terlihat oleh rekan yang diberi akses.</p>
 <h2>Tampilan jadwal</h2>
 <input type="date" id="date" aria-label="Tanggal">
 <select id="week" aria-label="Minggu"><option value="1">Week 1</option><option value="2">Week 2</option><option value="3">Week 3</option><option value="4">Week 4</option></select>
 <select id="role" aria-label="Peran"><option value="">Semua peran</option><option>ASL-1</option><option>ASL-2</option><option>SL</option></select>
 <h2>Pengingat di HP</h2><div class="m">Simpan satu per satu di Google Calendar dan aktifkan notifikasinya.</div><div id="cal"></div>
-<p class="m">Centang dan catatan hanya tersimpan di HP/browser ini.</p></section>
+<p class="m">Centang dan catatan terlihat oleh semua yang diberi akses.</p></section>
 </main>
 <nav><button data-go="0"><span>⌂</span>Beranda</button><button data-go="1"><span>🛒</span>Order</button><button data-go="2"><span>📋</span>Laporan</button><button data-go="4"><span>⚑</span>Issue</button><button data-go="3"><span>⚙</span>Pengaturan</button></nav>
 <script>
@@ -127,13 +127,10 @@ async function lookup(){const ids=[...new Set([...Object.values(checks),...notes
 const fail=()=>{ready=false;warn('Data bersama tidak bisa dimuat. Jangan anggap tugas belum atau sudah dikerjakan.');draw()};
 function watch(){if(!db)return;if(off)off();ready=false;const x=new Date($('date').value+'T00:00');x.setDate(x.getDate()-7);
  off=db.collection('checks').where('d','>=',iso(x)).limit(1000).onSnapshot(q=>{checks={};q.docs.forEach(s=>checks[s.id]=s.data());ready=true;draw();lookup()},fail)}
-const K='tt-db:';
-function localDB(){const rd=c=>{try{return JSON.parse(localStorage.getItem(K+c))||{}}catch(e){return {}}},subs=[],emit=()=>subs.forEach(f=>f());
- return {doc:path=>{const i=path.indexOf('/'),c=path.slice(0,i),id=path.slice(i+1);return {set:async data=>{const o=rd(c);o[id]=data;localStorage.setItem(K+c,JSON.stringify(o));emit()}}},
- collection:c=>{const flt=[],q={where:(f,op,v)=>{flt.push([f,op,v]);return q},limit:()=>q,onSnapshot:cb=>{const run=()=>cb({docs:Object.entries(rd(c)).filter(([,d])=>flt.every(([f,op,v])=>op=='=='?d[f]===v:d[f]>=v)).map(([id,d])=>({id,data:()=>d}))});subs.push(run);run();return()=>{const i=subs.indexOf(run);if(i>=0)subs.splice(i,1)}}};return q}}}
 async function start(){warn('Menghubungkan ke data bersama...');
- db=localDB();user=null;me='lokal';names.lokal='Saya';
- if(!db||!me){warn('Penyimpanan di browser tidak tersedia (mode privat?). Centang tidak akan tersimpan.');return}
+ if(window.claude){db=await claude.use('db');user=await claude.use('user')}
+ me=user?await user.id():null;
+ if(!db||!me){warn('Tidak tersambung. Masuk ke akun Claude; centang belum bisa disimpan.');return}
  warn('');watch();watchIssues();db.collection('profiles').limit(200).onSnapshot(q=>{q.docs.forEach(x=>{const d=x.data();if(d.name)names[x.id]=d.name;if(x.id==me)prof={...prof,...d}});fillProf();draw()},fail);
  db.collection('notes').where('closed','==',false).onSnapshot(q=>{notes=q.docs.map(s=>({...s.data(),id:s.id})).sort((a,b)=>b.at-a.at);showNotes();lookup()},fail)}
 let issues=[],logs=[],fIss='open';const PR={Tinggi:0,Sedang:1,Rendah:2},ST=['Terbuka','Dalam proses','Selesai'];
@@ -146,7 +143,7 @@ function showIssues(){const el=$('iss');el.textContent='';const today=iso(new Da
  if(!L.length){el.innerHTML='<div class="m">Tidak ada issue.</div>';return}
  L.forEach(i=>{const c=document.createElement('div'),h=document.createElement('b'),m=document.createElement('div'),s=document.createElement('select'),g=document.createElement('div'),f=document.createElement('input'),b=document.createElement('button'),over=i.due&&i.due<today&&i.status!='Selesai';
   c.className='iss'+(over?' over':'');h.textContent=i.text;m.className='m';
-  m.textContent=[i.prio,i.cat,i.pic?'PIC '+i.pic:'',i.due?(over?'LEWAT target ':'Target ')+i.due:'','Dibuat '+stamp(i.by,i.at)].filter(Boolean).join(' · ');
+  m.textContent=[i.prio,i.cat,i.pic?'PIC '+i.pic:'',i.date?'Terjadi '+i.date:i.due?(over?'LEWAT target ':'Target ')+i.due:'','Dibuat '+stamp(i.by,i.at)].filter(Boolean).join(' · ');
   ST.forEach(t=>{const o=document.createElement('option');o.textContent=t;o.selected=t==i.status;s.append(o)});s.setAttribute('aria-label','Status');
   s.onchange=async()=>{const {id,...rest}=i;await save(db.doc('issues/'+id),{...rest,status:s.value,upd:Date.now()});addLog(id,'Status diubah ke '+s.value)};
   logs.filter(x=>x.iid==i.id).sort((a,b)=>a.at-b.at).forEach(x=>{const d=document.createElement('div');d.className='lg';d.textContent=x.text+' ('+stamp(x.by,x.at)+')';g.append(d)});
@@ -157,7 +154,7 @@ $('fo').onclick=()=>{fIss='open';$('fo').setAttribute('aria-pressed','true');$('
 $('fa').onclick=()=>{fIss='done';$('fa').setAttribute('aria-pressed','true');$('fo').setAttribute('aria-pressed','false');showIssues()};
 $('iadd').onclick=async()=>{const text=$('it').value.trim();if(!text)return;if(!db||!me){warn('Issue belum bisa disimpan: tidak tersambung.');return}
  $('iadd').disabled=true;const id=nid();
- await save(db.doc('issues/'+id),{text,cat:$('ic').value,prio:$('ip').value,pic:$('ipic').value.trim(),due:$('idue').value,status:'Terbuka',by:me,at:Date.now()});
+ await save(db.doc('issues/'+id),{text,cat:$('ic').value,prio:$('ip').value,pic:$('ipic').value.trim(),date:$('idue').value||iso(new Date()),status:'Terbuka',by:me,at:Date.now()});
  $('it').value='';$('ipic').value='';$('idue').value='';$('iform').open=false;$('iadd').disabled=false};
 $('add').onclick=async()=>{const text=$('txt').value.trim();if(!text)return;if(!db||!me){warn('Catatan belum bisa disimpan: tidak tersambung.');return}
  $('add').disabled=true;const id='n'+Date.now()+Math.random().toString(36).slice(2,6);
@@ -192,7 +189,7 @@ function buildCal(){const d=iso(new Date()).replace(/-/g,'');$('cal').textConten
  const ev=DL.map(([h,t],k)=>{const[hh,mm]=h.split(':').map(Number),end=hh*60+mm;return ['BEGIN:VEVENT','UID:tugas-toko-'+k,'DTSTAMP:'+d+'T000000Z','DTSTART:'+d+'T'+tm(end-prof.lead),'DTEND:'+d+'T'+tm(end),'RRULE:FREQ=DAILY','SUMMARY:'+t,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+t,'TRIGGER:PT0M','END:VALARM','END:VEVENT'].join('\r\n')});
  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Tugas Toko//ID',...ev,'END:VCALENDAR'].join('\r\n');
  const ub=document.createElement('button');ub.className='btn';ub.style.width='100%';ub.textContent='Unduh pengingat harian (.ics)';
- ub.onclick=async()=>{try{const u=URL.createObjectURL(new Blob([ics],{type:'text/calendar'})),a=document.createElement('a');a.href=u;a.download='pengingat-toko.ics';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);warn('')}catch(e){if(!e||e.code!='declined')warn('Gagal mengunduh file pengingat. Pakai tautan Google Calendar di bawah.')}};
+ ub.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl){warn('Unduhan tidak tersedia di sini. Pakai tautan Google Calendar di bawah.');return}await dl.save({filename:'pengingat-toko.ics',data:new Blob([ics],{type:'text/calendar'})});warn('')}catch(e){if(!e||e.code!='declined')warn('Gagal mengunduh file pengingat. Pakai tautan Google Calendar di bawah.')}};
  $('cal').append(ub);
  DL.forEach(([h,t])=>{const[hh,mm]=h.split(':').map(Number),end=hh*60+mm,st=end-prof.lead,f=x=>String(Math.floor(x/60)).padStart(2,'0')+String(x%60).padStart(2,'0'),e=document.createElement('a');
   e.target='_blank';e.rel='noopener';e.textContent='Pengingat '+f(st).slice(0,2)+'.'+f(st).slice(2)+': '+t;
